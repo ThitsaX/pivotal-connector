@@ -36,6 +36,7 @@ import com.thitsaworks.mojaloop.coreconnector.fspiop.model.TransfersIDPatchRespo
 import com.thitsaworks.mojaloop.coreconnector.listeners.pending_transfer_store.PendingTransfer;
 import com.thitsaworks.mojaloop.coreconnector.listeners.pending_transfer_store.PendingTransfersStore;
 import com.thitsaworks.mojaloop.coreconnector.logging.MdcExtractors;
+import com.thitsaworks.mojaloop.coreconnector.component.idempotency.Operation;
 import com.thitsaworks.mojaloop.coreconnector.nats.NatsPullListener;
 import com.thitsaworks.mojaloop.coreconnector.nats.NatsService;
 import com.thitsaworks.mojaloop.coreconnector.payload.fspclient.ConfirmationForTransfer;
@@ -131,18 +132,17 @@ public class PatchTransfersListener implements InitializingBean, DisposableBean 
         LOG.info("Put Transfer Request from Inbound to Payee cc for TransferId {} : {}",
                  transferId,
                  this.objectMapper.writeValueAsString(msg));
-        boolean acquired = pendingStore.acquireLock(transferId);
-        if (!acquired) {
-            LOG.warn("patchTransfers transferId={} lock not acquired, another instance is handling it", transferId);
-            return;
-        }
-
         PendingTransfer pending = null;
         try {
             pending = pendingStore.get(transferId);
 
             if (pending == null) {
                 LOG.warn("patchTransfers transferId={} not found in pending store - skipping", transferId);
+                return;
+            }
+
+            if (!pendingStore.markAttempt(Operation.CONFIRM, transferId)) {
+                LOG.warn("Duplicate confirmation rejected transferId={}; backend not called", transferId);
                 return;
             }
 
@@ -168,14 +168,11 @@ public class PatchTransfersListener implements InitializingBean, DisposableBean 
             ErrorInformationResponse errorResponse = toErrorResponse(err, transferId);
 
             publishPatchErrorAudit(msg, pending, err);
-            pendingStore.delete(transferId);
 
             LOG.error("patchTransfers transferId={} confirmation failed: {}",
                       transferId,
                       objectMapper.writeValueAsString(errorResponse),
                       err);
-        } finally {
-            pendingStore.releaseLock(transferId);
         }
     }
 

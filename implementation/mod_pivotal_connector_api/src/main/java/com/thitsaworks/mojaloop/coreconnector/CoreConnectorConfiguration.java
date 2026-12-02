@@ -116,6 +116,8 @@ public class CoreConnectorConfiguration {
 
         private final int redisPoolMaxTotal;
 
+        private final int redisMarkerTtlSeconds;
+
         private final String fspiopStreamName;
 
         private final String pivotalAuditStreamName;
@@ -227,8 +229,9 @@ public class CoreConnectorConfiguration {
             if (this.natsPullBatchSize > 100) {
                 throw new IllegalArgumentException("natsPullBatchSize must be between 1 and 100.");
             }
-            this.natsMaxAckPending = environmentPositiveInt("natsMaxAckPending", "NATS_MAX_ACK_PENDING", 200);
+            this.natsMaxAckPending = environmentPositiveInt("natsMaxAckPending", "NATS_MAX_ACK_PENDING", 400);
             this.redisPoolMaxTotal = environmentPositiveInt("redisPoolMaxTotal", "REDIS_POOL_MAX_TOTAL", 32);
+            this.redisMarkerTtlSeconds = environmentPositiveInt("redisMarkerTtlSeconds", "REDIS_MARKER_TTL_SECONDS", 86400);
             this.fspiopStreamName = prop("fspiopStreamName", "PIVOTAL_FSPIOP");
             this.pivotalAuditStreamName = prop("pivotalAuditStreamName", "PIVOTAL_AUDIT");
             this.connectorForcePatchError = propBoolean("connectorForcePatchError", false);
