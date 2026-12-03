@@ -5,17 +5,21 @@
   <parent>
     <groupId>com.thitsaworks.mojaloop.coreconnector</groupId>
     <artifactId>coreconnector</artifactId>
-    <version>0.0.42</version>
+    <version>0.0.43</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>mod-component</artifactId>
-  <version>0.0.42</version>
+  <version>0.0.43</version>
   <properties>
     <maven.compiler.target>21</maven.compiler.target>
     <maven.compiler.source>21</maven.compiler.source>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
   <dependencies>
+    <dependency>
+      <groupId>redis.clients</groupId>
+      <artifactId>jedis</artifactId>
+    </dependency>
     <dependency>
       <groupId>com.thitsaworks.mojaloop.coreconnector</groupId>
       <artifactId>mod-fspiop-interface</artifactId>
