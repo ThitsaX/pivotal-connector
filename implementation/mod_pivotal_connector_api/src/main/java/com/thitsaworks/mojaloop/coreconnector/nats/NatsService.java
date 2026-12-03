@@ -56,6 +56,14 @@ public class NatsService implements InitializingBean, DisposableBean {
                                  .connectionName(config.getConnectorId())
                                  .reconnectWait(Duration.ofSeconds(1))
                                  .maxReconnects(-1)
+                                 .connectionListener((conn, event) -> {
+                                     switch (event) {
+                                         case DISCONNECTED -> log.warn("NATS DISCONNECTED connectorId={}", config.getConnectorId());
+                                         case RECONNECTED -> log.info("NATS RECONNECTED connectorId={}", config.getConnectorId());
+                                         case CLOSED -> log.warn("NATS CLOSED connectorId={}", config.getConnectorId());
+                                         default -> { }
+                                     }
+                                 })
                                  .build();
 
         this.connection = Nats.connect(options);

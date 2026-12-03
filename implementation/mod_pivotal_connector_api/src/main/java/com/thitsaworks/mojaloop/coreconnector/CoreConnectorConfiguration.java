@@ -231,7 +231,7 @@ public class CoreConnectorConfiguration {
             }
             this.natsMaxAckPending = environmentPositiveInt("natsMaxAckPending", "NATS_MAX_ACK_PENDING", 400);
             this.redisPoolMaxTotal = environmentPositiveInt("redisPoolMaxTotal", "REDIS_POOL_MAX_TOTAL", 32);
-            this.redisMarkerTtlSeconds = environmentPositiveInt("redisMarkerTtlSeconds", "REDIS_MARKER_TTL_SECONDS", 86400);
+            this.redisMarkerTtlSeconds = environmentPositiveInt("redisMarkerTtlSeconds", "REDIS_MARKER_TTL_SECONDS", 1200);
             this.fspiopStreamName = prop("fspiopStreamName", "PIVOTAL_FSPIOP");
             this.pivotalAuditStreamName = prop("pivotalAuditStreamName", "PIVOTAL_AUDIT");
             this.connectorForcePatchError = propBoolean("connectorForcePatchError", false);
