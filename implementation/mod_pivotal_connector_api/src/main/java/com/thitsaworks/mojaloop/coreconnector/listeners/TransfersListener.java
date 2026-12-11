@@ -121,7 +121,6 @@ public class TransfersListener implements InitializingBean, DisposableBean {
 
         TransfersPostRequest request = msg.getRequest();
         String transferId = request != null ? request.getTransferId() : null;
-        boolean markerRequested = false;
 
         try {
             if (request == null) {
@@ -210,7 +209,6 @@ public class TransfersListener implements InitializingBean, DisposableBean {
             }
 
             ReservationForTransfer.Request backendRequest = transferMapper.transferMapper(agreement, request);
-            markerRequested = true;
             if (!pendingStore.markAttempt(Operation.RESERVE, transferId)) {
                 LOG.warn("Duplicate reservation rejected transferId={}; backend not called", transferId);
                 return;
@@ -254,9 +252,7 @@ public class TransfersListener implements InitializingBean, DisposableBean {
         } catch (Exception err) {
             LOG.error("postTransfers failed transferId={}: {}", transferId, err.getMessage(), err);
 
-            if (markerRequested) {
-                return;
-            }
+
             if (transferId != null) {
                 callback.putTransfersError(config.getTransfersUrl(),
                                            msg.getCorrelationId(),
