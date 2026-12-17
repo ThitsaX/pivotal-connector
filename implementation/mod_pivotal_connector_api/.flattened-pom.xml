@@ -10,6 +10,16 @@
   </parent>
   <artifactId>mod-pivotal-connector-api</artifactId>
   <version>0.0.44</version>
+  <name>Pivotal Connector API</name>
+  <description>Core APIs and services for DFSP connector implementations.</description>
+  <url>https://github.com/ThitsaX/pivotal-connector/tree/main/implementation/mod_pivotal_connector_api</url>
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
   <properties>
     <maven.compiler.target>21</maven.compiler.target>
     <maven.compiler.source>21</maven.compiler.source>

@@ -13,6 +13,10 @@
     <artifactId>mod-component</artifactId>
     <version>${revision}</version>
 
+    <name>Pivotal Connector Shared Components</name>
+    <description>Shared utilities and infrastructure for Pivotal connectors.</description>
+    <url>https://github.com/ThitsaX/pivotal-connector/tree/main/implementation/mod_component</url>
+
     <properties>
         <maven.compiler.source>21</maven.compiler.source>
         <maven.compiler.target>21</maven.compiler.target>

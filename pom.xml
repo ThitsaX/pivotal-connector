@@ -12,6 +12,33 @@
     <name>Pivotal Core Connector Parent</name>
     <description>Parent POM for Pivotal Core connector modules</description>
 
+    <url>https://github.com/ThitsaX/pivotal-connector</url>
+    <organization>
+        <name>ThitsaWorks Pte. Ltd.</name>
+        <url>https://thitsaworks.com</url>
+    </organization>
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+    <developers>
+        <developer>
+            <name>ThitsaWorks Pivotal Connector Team</name>
+            <organization>ThitsaWorks Pte. Ltd.</organization>
+            <organizationUrl>https://thitsaworks.com</organizationUrl>
+        </developer>
+    </developers>
+    <scm child.scm.connection.inherit.append.path="false"
+         child.scm.developerConnection.inherit.append.path="false"
+         child.scm.url.inherit.append.path="false">
+        <connection>scm:git:https://github.com/ThitsaX/pivotal-connector.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/ThitsaX/pivotal-connector.git</developerConnection>
+        <url>https://github.com/ThitsaX/pivotal-connector</url>
+    </scm>
+
     <distributionManagement>
         <repository>
             <id>github</id>
@@ -347,4 +374,69 @@
         </pluginManagement>
 
     </build>
+
+    <profiles>
+        <profile>
+            <id>central-release</id>
+            <properties>
+                <!-- Build a local bundle unless the caller explicitly enables upload. -->
+                <central.skipUpload>true</central.skipUpload>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-source-plugin</artifactId>
+                        <version>3.3.0</version>
+                        <executions>
+                            <execution>
+                                <id>attach-sources</id>
+                                <goals>
+                                    <goal>jar-no-fork</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-javadoc-plugin</artifactId>
+                        <version>3.6.3</version>
+                        <executions>
+                            <execution>
+                                <id>attach-javadocs</id>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-gpg-plugin</artifactId>
+                        <version>3.2.8</version>
+                        <executions>
+                            <execution>
+                                <id>sign-artifacts</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>sign</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <version>0.12.0</version>
+                        <extensions>true</extensions>
+                        <configuration>
+                            <publishingServerId>central</publishingServerId>
+                            <skipUpload>${central.skipUpload}</skipUpload>
+                            <autoPublish>false</autoPublish>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

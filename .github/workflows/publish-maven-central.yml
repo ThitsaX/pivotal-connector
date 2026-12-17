@@ -1,0 +1,70 @@
+name: Publish to Maven Central
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: central-release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - name: Validate release tag
+        id: tag
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.[0-9]+)?$ ]]; then
+            echo "::error::Expected vX.Y.Z optionally followed by -alpha.N, -beta.N or -rc.N"
+            exit 1
+          fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+  gitleaks:
+    needs: validate
+    uses: ./.github/workflows/secret-scan.yml
+
+  publish:
+    needs: [validate, gitleaks]
+    runs-on: ubuntu-latest
+    environment: maven-central
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Configure Java 21, Maven Central and GPG
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          server-id: central
+          server-username: CENTRAL_USERNAME
+          server-password: CENTRAL_PASSWORD
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+
+      - name: Build, sign and upload for manual publication
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          : "${CENTRAL_USERNAME:?Missing CENTRAL_USERNAME}"
+          : "${CENTRAL_PASSWORD:?Missing CENTRAL_PASSWORD}"
+          : "${MAVEN_GPG_PASSPHRASE:?Missing GPG_PASSPHRASE}"
+          mvn --batch-mode --no-transfer-progress -Pcentral-release \
+            -Drevision="$VERSION" -Dcentral.skipUpload=false \
+            -DwaitUntil=VALIDATED clean deploy
+          echo "Review $VERSION and publish it manually in the [Central Portal](https://central.sonatype.com/publishing/deployments)." >> "$GITHUB_STEP_SUMMARY"

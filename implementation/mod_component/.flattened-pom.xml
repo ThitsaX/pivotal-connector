@@ -10,6 +10,16 @@
   </parent>
   <artifactId>mod-component</artifactId>
   <version>0.0.44</version>
+  <name>Pivotal Connector Shared Components</name>
+  <description>Shared utilities and infrastructure for Pivotal connectors.</description>
+  <url>https://github.com/ThitsaX/pivotal-connector/tree/main/implementation/mod_component</url>
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
   <properties>
     <maven.compiler.target>21</maven.compiler.target>
     <maven.compiler.source>21</maven.compiler.source>

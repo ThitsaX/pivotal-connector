@@ -122,3 +122,23 @@ For the wallet connector's JWS, OAuth, mutual-TLS, Dockerfile, and entrypoint ch
 Copyright © 2026 ThitsaWorks.
 
 Licensed under the Apache License, Version 2.0.
+
+## Maven Central release profile
+
+The existing tag workflow deploys to GitHub Packages. Leave `central-release` inactive for that workflow.
+
+To build a signed Central bundle locally, use Java 21, Maven 3.9 and a GPG signing key. Run from the repository root with the intended release version supplied as `RELEASE_VERSION`.
+
+```sh
+mvn -Pcentral-release -Drevision="${RELEASE_VERSION:?Set RELEASE_VERSION}" clean deploy
+```
+
+The profile replaces the normal deploy step and defaults to local packaging. Check the build log for the skipped upload and inspect `target/central-publishing/central-bundle.zip` before sharing it. It includes source code and the FSPIOP test JAR. Use `-Dgpg.keyname=<full-fingerprint>` to select a specific signing key.
+
+### Release from GitHub
+
+Configure the `maven-central` GitHub environment with `CENTRAL_USERNAME` and `CENTRAL_PASSWORD` from a Central Portal token, the armored signing key in `GPG_PRIVATE_KEY`, and its `GPG_PASSPHRASE`. Restrict release tags and environment access to trusted maintainers.
+
+1. Push a stable tag such as `v0.0.45` to start the existing GitHub Packages workflow.
+2. Publish a GitHub Release for that same tag. The separate Maven Central workflow skips pre-releases, checks the `vX.Y.Z` tag, runs the secret scan, and builds and signs version `X.Y.Z` from the release commit.
+3. After validation, review the deployment and publish it manually in the [Central Portal](https://central.sonatype.com/publishing/deployments). Check for an existing deployment before retrying a failed run.
