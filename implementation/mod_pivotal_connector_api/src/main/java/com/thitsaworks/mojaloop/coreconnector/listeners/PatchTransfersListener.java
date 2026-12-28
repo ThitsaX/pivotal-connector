@@ -42,6 +42,8 @@ import com.thitsaworks.mojaloop.coreconnector.nats.NatsService;
 import com.thitsaworks.mojaloop.coreconnector.payload.fspclient.ConfirmationForTransfer;
 import com.thitsaworks.mojaloop.coreconnector.payload.nats.PatchTransfersNatsMessage;
 import com.thitsaworks.mojaloop.coreconnector.services.FspClientService;
+import com.thitsaworks.mojaloop.coreconnector.tazama.ConnectorToTazamaPublisher;
+import com.thitsaworks.mojaloop.coreconnector.tazama.payload.TazamaPayloadBuilder;
 import io.nats.client.JetStreamManagement;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -74,15 +76,21 @@ public class PatchTransfersListener implements InitializingBean, DisposableBean 
 
     private final BackendErrorSerializer backendErrorSerializer;
 
+    private final ConnectorToTazamaPublisher connectorToTazamaPublisher;
+
+    private final TazamaPayloadBuilder tazamaPayloadBuilder;
+
     private NatsPullListener<PatchTransfersNatsMessage> listener;
 
     public PatchTransfersListener(NatsService natsService,
-                                  PendingTransfersStore pendingStore,
-                                  FspClientService fspClientService,
-                                  CoreConnectorConfiguration.Settings config,
-                                  ObjectMapper objectMapper,
-                                  AuditPublisherService auditPublisher,
-                                  BackendErrorSerializer backendErrorSerializer) {
+            PendingTransfersStore pendingStore,
+            FspClientService fspClientService,
+            CoreConnectorConfiguration.Settings config,
+            ObjectMapper objectMapper,
+            AuditPublisherService auditPublisher,
+            BackendErrorSerializer backendErrorSerializer,
+            ConnectorToTazamaPublisher connectorToTazamaPublisher,
+            TazamaPayloadBuilder tazamaPayloadBuilder) {
 
         this.natsService = natsService;
         this.pendingStore = pendingStore;
@@ -91,6 +99,8 @@ public class PatchTransfersListener implements InitializingBean, DisposableBean 
         this.objectMapper = objectMapper;
         this.auditPublisher = auditPublisher;
         this.backendErrorSerializer = backendErrorSerializer;
+        this.connectorToTazamaPublisher = connectorToTazamaPublisher;
+        this.tazamaPayloadBuilder = tazamaPayloadBuilder;
     }
 
     @Override
@@ -107,12 +117,12 @@ public class PatchTransfersListener implements InitializingBean, DisposableBean 
         LOG.info("Listening on '{}'", subject);
 
         listener = new NatsPullListener<>(LOG,
-                                          natsService,
-                                          config,
-                                          "PatchTransfers",
-                                          PatchTransfersNatsMessage.class,
-                                          this::handle,
-                                          MdcExtractors::patchTransfers);
+                natsService,
+                config,
+                "PatchTransfers",
+                PatchTransfersNatsMessage.class,
+                this::handle,
+                MdcExtractors::patchTransfers);
         listener.start(subject, stream, durable, "patch-transfers-listener");
     }
 
@@ -130,8 +140,8 @@ public class PatchTransfersListener implements InitializingBean, DisposableBean 
         String transferState = transferState(msg.getResponse());
 
         LOG.info("Put Transfer Request from Inbound to Payee cc for TransferId {} : {}",
-                 transferId,
-                 this.objectMapper.writeValueAsString(msg));
+                transferId,
+                this.objectMapper.writeValueAsString(msg));
         PendingTransfer pending = null;
         try {
             pending = pendingStore.get(transferId);
@@ -152,40 +162,45 @@ public class PatchTransfersListener implements InitializingBean, DisposableBean 
                 return;
             }
             StateEnum confirmationState = confirmationState(transferState);
-            String confirmedHomeTransactionId = confirmTransfer(msg,pending,confirmationState);
+            String confirmedHomeTransactionId = confirmTransfer(msg, pending, confirmationState);
+
+            connectorToTazamaPublisher.publishTransferResponse(
+                    transferId,
+                    tazamaPayloadBuilder.transferResponsePayload(msg, confirmedHomeTransactionId));
 
             publishPatchSuccessAudit(msg, pending, confirmedHomeTransactionId);
 
             pendingStore.delete(transferId);
 
             LOG.info("patchTransfers CONFIRMED transferId={} payeeMobile={} amount={} {} homeTransactionId={}",
-                     transferId,
-                     pending.payee().getPartyIdInfo().getPartyIdentifier(),
-                     pending.amount(),
-                     pending.currency(),
-                     confirmedHomeTransactionId);
+                    transferId,
+                    pending.payee().getPartyIdInfo().getPartyIdentifier(),
+                    pending.amount(),
+                    pending.currency(),
+                    confirmedHomeTransactionId);
         } catch (Exception err) {
             ErrorInformationResponse errorResponse = toErrorResponse(err, transferId);
 
             publishPatchErrorAudit(msg, pending, err);
 
             LOG.error("patchTransfers transferId={} confirmation failed: {}",
-                      transferId,
-                      objectMapper.writeValueAsString(errorResponse),
-                      err);
+                    transferId,
+                    objectMapper.writeValueAsString(errorResponse),
+                    err);
         }
     }
 
-    private String confirmTransfer(PatchTransfersNatsMessage msg,PendingTransfer pendingStore,StateEnum confirmationState) throws JsonProcessingException, PutTransferException {
+    private String confirmTransfer(PatchTransfersNatsMessage msg, PendingTransfer pendingStore,
+            StateEnum confirmationState) throws JsonProcessingException, PutTransferException {
 
         LOG.info(
-            "confirmTransfer transferId={} payeeMobile={} amount={} payeeReceiveAmount={} homeTransactionId={} state={}",
-            msg.getTransferId(),
-            pendingStore.payee().getPartyIdInfo().getPartyIdentifier(),
-            pendingStore.amount(),
-            pendingStore.payeeReceiveAmount().getAmount(),
-            pendingStore.homeTransactionId(),
-            confirmationState);
+                "confirmTransfer transferId={} payeeMobile={} amount={} payeeReceiveAmount={} homeTransactionId={} state={}",
+                msg.getTransferId(),
+                pendingStore.payee().getPartyIdInfo().getPartyIdentifier(),
+                pendingStore.amount(),
+                pendingStore.payeeReceiveAmount().getAmount(),
+                pendingStore.homeTransactionId(),
+                confirmationState);
 
         maybeForceCreditFailure(msg.getTransferId());
 
@@ -193,13 +208,13 @@ public class PatchTransfersListener implements InitializingBean, DisposableBean 
         request.setTransferId(msg.getTransferId());
         request.setHomeTransactionId(pendingStore.homeTransactionId());
         request.setQuoteRequest(quoteRequest(pendingStore.payer(),
-                                             pendingStore.payee(),
-                                             pendingStore.amount(),
-                                             pendingStore.payeeReceiveAmount(),
-                                             pendingStore.currency(),
-                                             pendingStore.subScenario(),
-                                             pendingStore.note()));
-        request.setQuote(quote(pendingStore.extensionList(),msg.getResponse().getExtensionList()));
+                pendingStore.payee(),
+                pendingStore.amount(),
+                pendingStore.payeeReceiveAmount(),
+                pendingStore.currency(),
+                pendingStore.subScenario(),
+                pendingStore.note()));
+        request.setQuote(quote(pendingStore.extensionList(), msg.getResponse().getExtensionList()));
         request.setCurrentState(confirmationState);
 
         ConfirmationForTransfer.FinalNotification finalNotification = new ConfirmationForTransfer.FinalNotification();
@@ -207,34 +222,34 @@ public class PatchTransfersListener implements InitializingBean, DisposableBean 
         finalNotification.setCompletedTimestamp(msg.getResponse().getCompletedTimestamp());
         request.setFinalNotification(finalNotification);
 
-
-
-        ConfirmationForTransfer.Response response =
-            this.fspClientService.doConfirmationForTransfer(request, msg.getResponse());
+        ConfirmationForTransfer.Response response = this.fspClientService.doConfirmationForTransfer(request,
+                msg.getResponse());
 
         if (response == null) {
-            throw new PatchTransfersListener.PutTransferException(String.valueOf(ErrorCode.GENERIC_DOWNSTREAM_ERROR_PAYEE.getStatusCode()),
-                                                                  "No response from DFSP backend for transferId=" +
-                                                                      msg.getTransferId());
+            throw new PatchTransfersListener.PutTransferException(
+                    String.valueOf(ErrorCode.GENERIC_DOWNSTREAM_ERROR_PAYEE.getStatusCode()),
+                    "No response from DFSP backend for transferId=" +
+                            msg.getTransferId());
         }
 
         if (response.getError() != null) {
             var errorInformation = response.getError();
             throw new PatchTransfersListener.PutTransferException(errorInformation.getStatusCode(),
-                                                                  errorInformation.getMessage());
+                    errorInformation.getMessage());
 
         }
 
         String confirmedHomeTransactionId = response.getHomeTransactionId();
         if (confirmedHomeTransactionId == null || confirmedHomeTransactionId.isBlank()) {
-            throw new PatchTransfersListener.PutTransferException(String.valueOf(ErrorCode.GENERIC_DOWNSTREAM_ERROR_PAYEE.getStatusCode()),
-                                                                  "DFSP backend confirmation returned empty homeTransactionId for transferId=" +
-                                                                      msg.getTransferId());
+            throw new PatchTransfersListener.PutTransferException(
+                    String.valueOf(ErrorCode.GENERIC_DOWNSTREAM_ERROR_PAYEE.getStatusCode()),
+                    "DFSP backend confirmation returned empty homeTransactionId for transferId=" +
+                            msg.getTransferId());
         }
 
         LOG.info("Put transfer response from Payee for TransferId {} : {}",
-                 msg.getTransferId(),
-                 this.objectMapper.writeValueAsString(response));
+                msg.getTransferId(),
+                this.objectMapper.writeValueAsString(response));
         return confirmedHomeTransactionId;
     }
 
@@ -249,9 +264,9 @@ public class PatchTransfersListener implements InitializingBean, DisposableBean 
         responseBody.put("errorMessage", "Simulated credit failure for transferId=" + transferId);
 
         throw new BackendErrorSerializer.SimulatedBackendException(500,
-                                                                   "ERR_BAD_RESPONSE",
-                                                                   "Request failed with status code 500",
-                                                                   responseBody);
+                "ERR_BAD_RESPONSE",
+                "Request failed with status code 500",
+                responseBody);
     }
 
     private void publishPatchErrorAudit(PatchTransfersNatsMessage msg, PendingTransfer pending, Exception err) {
@@ -267,30 +282,30 @@ public class PatchTransfersListener implements InitializingBean, DisposableBean 
             context.put("amount", pending.amount());
             context.put("currency", pending.currency());
 
-            String
-                serialized =
-                backendErrorSerializer.serialize(new BackendErrorSerializer.BackendErrorInput(this.config.getConnectorId(),
-                                                                                              "confirmTransfer",
-                                                                                              err,
-                                                                                              context));
+            String serialized = backendErrorSerializer
+                    .serialize(new BackendErrorSerializer.BackendErrorInput(this.config.getConnectorId(),
+                            "confirmTransfer",
+                            err,
+                            context));
 
             auditPublisher.publishPatchError(new AuditPublisherService.PatchErrorInput(msg.getTransferId(),
-                                                                                       msg.getPayerFsp(),
-                                                                                       msg.getPayeeFsp(),
-                                                                                       serialized));
+                    msg.getPayerFsp(),
+                    msg.getPayeeFsp(),
+                    serialized));
         } catch (Exception publishErr) {
             LOG.error("Failed to publish PATCH ERROR audit for transferId={}", msg.getTransferId(), publishErr);
         }
     }
 
     private void publishPatchSuccessAudit(PatchTransfersNatsMessage msg,
-                                          PendingTransfer pending,
-                                          String homeTransactionId) {
+            PendingTransfer pending,
+            String homeTransactionId) {
         try {
             auditPublisher.publishPatchSuccess(
                     new AuditPublisherService.PatchSuccessInput(
                             msg.getTransferId(), msg.getPayerFsp(), msg.getPayeeFsp(),
-                            pending.payee().getPartyIdInfo().getPartyIdentifier(), pending.amount(), homeTransactionId));
+                            pending.payee().getPartyIdInfo().getPartyIdentifier(), pending.amount(),
+                            homeTransactionId));
             LOG.info("publishPatchSuccessAudit for homeTransctionId :{}", homeTransactionId);
         } catch (Exception publishErr) {
             LOG.error(
@@ -299,14 +314,13 @@ public class PatchTransfersListener implements InitializingBean, DisposableBean 
         }
     }
 
-
     private ConfirmationForTransfer.QuoteRequest quoteRequest(Party payer,
-                                                              Party payee,
-                                                              String amount,
-                                                              Money payeeReceiveAmount,
-                                                              String currency,
-                                                              String subScenario,
-                                                              String note) {
+            Party payee,
+            String amount,
+            Money payeeReceiveAmount,
+            String currency,
+            String subScenario,
+            String note) {
 
         ConfirmationForTransfer.Body body = new ConfirmationForTransfer.Body();
         body.setPayer(payer);
@@ -352,14 +366,15 @@ public class PatchTransfersListener implements InitializingBean, DisposableBean 
 
     private String transferState(TransfersIDPatchResponse response) {
 
-        return response == null || response.getTransferState() == null ? null : response.getTransferState()
-                                                                                        .toString();
+        return response == null || response.getTransferState() == null ? null
+                : response.getTransferState()
+                        .toString();
     }
 
     private boolean shouldNotifyPayee(String transferState) {
 
         return transferState != null
-            && (COMMITTED.equals(transferState) || config.isConnectorConfirmAnyPatchState());
+                && (COMMITTED.equals(transferState) || config.isConnectorConfirmAnyPatchState());
     }
 
     private static final class PutTransferException extends Exception {
@@ -389,15 +404,13 @@ public class PatchTransfersListener implements InitializingBean, DisposableBean 
             errorDescription = putTransferException.getMessage();
         }
 
-        ErrorInformation
-            errorInformation =
-            new ErrorInformation().errorCode(errorCode)
-                                  .errorDescription(errorDescription);
+        ErrorInformation errorInformation = new ErrorInformation().errorCode(errorCode)
+                .errorDescription(errorDescription);
         ErrorInformationResponse errorInformationResponse = new ErrorInformationResponse().errorInformation(
-            errorInformation);
+                errorInformation);
         LOG.error("Patch Transfer error Response from Payee cc to HUB for idValue {} : {}",
-                  idValue,
-                  this.objectMapper.writeValueAsString(errorInformationResponse));
+                idValue,
+                this.objectMapper.writeValueAsString(errorInformationResponse));
 
         return errorInformationResponse;
     }

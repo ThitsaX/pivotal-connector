@@ -38,6 +38,7 @@
         <spring-boot.version>3.2.0</spring-boot.version>
         <jackson.version>2.17.2</jackson.version>
         <nats.version>2.27.0</nats.version>
+        <kafka.version>3.6.2</kafka.version>
         <commons-lang3-version>3.18.0</commons-lang3-version>
 
         <!-- FSPIOP Interface -->
@@ -115,6 +116,13 @@
                 <groupId>io.nats</groupId>
                 <artifactId>jnats</artifactId>
                 <version>${nats.version}</version>
+            </dependency>
+
+            <!-- Kafka -->
+            <dependency>
+                <groupId>org.apache.kafka</groupId>
+                <artifactId>kafka-clients</artifactId>
+                <version>${kafka.version}</version>
             </dependency>
 
             <!-- Lombok -->
