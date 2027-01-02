@@ -30,6 +30,7 @@ import com.thitsaworks.mojaloop.coreconnector.listeners.pending_transfer_store.I
 import com.thitsaworks.mojaloop.coreconnector.listeners.pending_transfer_store.PendingTransfer;
 import com.thitsaworks.mojaloop.coreconnector.listeners.pending_transfer_store.PendingTransfersStore;
 import com.thitsaworks.mojaloop.coreconnector.logging.MdcExtractors;
+import com.thitsaworks.mojaloop.coreconnector.component.idempotency.Operation;
 import com.thitsaworks.mojaloop.coreconnector.mapper.nats.PostTransferMapper;
 import com.thitsaworks.mojaloop.coreconnector.nats.NatsPullListener;
 import com.thitsaworks.mojaloop.coreconnector.nats.NatsService;
@@ -100,6 +101,7 @@ public class TransfersListener implements InitializingBean, DisposableBean {
 
         listener = new NatsPullListener<>(LOG,
                                           natsService,
+                                          config,
                                           "PostTransfers",
                                           PostTransfersNatsMessage.class,
                                           data -> handle(data, connectorId),
@@ -206,7 +208,13 @@ public class TransfersListener implements InitializingBean, DisposableBean {
                 throw new IllegalStateException("ILP condition mismatch for transferId=" + transferId);
             }
 
-            String homeTransactionId = reserveTransfer(agreement, request);
+            ReservationForTransfer.Request backendRequest = transferMapper.transferMapper(agreement, request);
+            if (!pendingStore.markAttempt(Operation.RESERVE, transferId)) {
+                LOG.warn("Duplicate reservation rejected transferId={}; backend not called", transferId);
+                return;
+            }
+
+            String homeTransactionId = reserveTransfer(request, backendRequest);
 
             pendingStore.set(transferId,
                              new PendingTransfer(agreement.payer(),
@@ -244,9 +252,8 @@ public class TransfersListener implements InitializingBean, DisposableBean {
         } catch (Exception err) {
             LOG.error("postTransfers failed transferId={}: {}", transferId, err.getMessage(), err);
 
-            if (transferId != null) {
-                pendingStore.delete(transferId);
 
+            if (transferId != null) {
                 callback.putTransfersError(config.getTransfersUrl(),
                                            msg.getCorrelationId(),
                                            connectorId,
@@ -257,12 +264,14 @@ public class TransfersListener implements InitializingBean, DisposableBean {
         }
     }
 
-    private String reserveTransfer(IlpAgreement agreement, TransfersPostRequest transfersPostRequest)
+    private String reserveTransfer(TransfersPostRequest transfersPostRequest, ReservationForTransfer.Request backendRequest)
         throws JsonProcessingException, PostTransferException {
 
         ReservationForTransfer.Response
             response =
-            fspClientService.doReservationForTransfer(transferMapper.transferMapper(agreement, transfersPostRequest));
+            fspClientService.doReservationForTransfer(
+                backendRequest,
+                transfersPostRequest);
 
         if (response == null) {
             throw new PostTransferException(String.valueOf(ErrorCode.GENERIC_DOWNSTREAM_ERROR_PAYEE.getStatusCode()),
